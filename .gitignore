@@ -1,6 +1,8 @@
 .packages/
 __pycache__/
 matches.html
+daily_digest.txt
+APPLY_LAUNCHPAD.html
 prepared.txt
 daily*.log
 drafts/

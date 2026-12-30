@@ -1,51 +1,192 @@
 const recipient = 'sharvilvichare2704@gmail.com';
 const zone = 'Asia/Kolkata';
-const companies = 'enterpret stripe rubrik groww databricks cloudflare deliveroo zscaler twilio coinbase coursera reddit gitlab airbnb'.split(' ');
+
+const ghCompanies = (
+  'enterpret stripe rubrik groww databricks cloudflare deliveroo zscaler twilio ' +
+  'canonical fractal phonepe cred razorpay meesho coinbase coursera reddit gitlab ' +
+  'airbnb scaleai togetherai anthropic datadog mongodb elastic newrelic hackerrank ' +
+  'alphasense cloudsek dunnhumby freshprints instawork truecaller zenoti'
+).split(' ');
+
+const leverCompanies = (
+  'sarvam ai4bharat krutrim wadhwaniai qure.ai parallelldots uniphore yellowai ' +
+  'haptik observeai browserstack postman quizizz zerodha paytm upstox sprinto freshworks'
+).split(' ');
+
+const officialPages = [
+  {
+    company: 'Acuron AI',
+    title: 'AI/ML Intern — Computer Vision & Agentic AI',
+    location: 'Pune (Onsite, Nashik Phata)',
+    url: 'https://www.acuronai.com/careers/ai-ml-intern'
+  },
+  {
+    company: 'S18LabX',
+    title: 'AI / Computer Vision Intern',
+    location: 'Pune (Onsite/Hybrid) or Remote',
+    url: 'https://s18labx.com/careers/ai-cv-intern/'
+  }
+];
+
+const foreignRemoteRe = /\b(us|usa|united states|u\.s\.|uk|united kingdom|canada|ontario|toronto|calgary|montreal|brazil|poland|israel|austria|germany|france|emea|europe|latam|austin|seattle|san francisco|nyc|new york|chicago|dallas|houston|taipei|singapore|japan|australia)\b/i;
+
+function isTargetLocation(l) {
+  if (!l) return false;
+  if (/\b(pune|mumbai|navi mumbai|thane|worldwide|anywhere|work from home|wfh)\b/i.test(l)) return true;
+  if (/\bremote\b/i.test(l)) {
+    return /\b(india|apac|global|worldwide|anywhere)\b/i.test(l) || !foreignRemoteRe.test(l);
+  }
+  return false;
+}
 
 function install() {
-  const previous = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction()==='digest');
+  const previous = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'digest');
+  previous.forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('digest').timeBased().inTimezone(zone).atHour(9).nearMinute(0).everyDays(1).create();
-  previous.forEach(t=>ScriptApp.deleteTrigger(t));
 }
 
-function rank(company,j) {
-  const t=j.title, l=j.location.name;
-  if (String(j.id)==='7723230003' || !/^https:\/\//.test(j.absolute_url)) return;
-  if (!/\b(india|bengaluru|bangalore|pune|mumbai|hyderabad|chennai|noida|delhi|gurugram|gurgaon|worldwide)\b/i.test(l)) return;
-  if (!/\b(ai|ml|aiml|genai|machine learning|computer vision|deep learning|llms?|artificial intelligence|nlp)\b/i.test(t)) return;
-  if (/\b(senior|sr|lead|staff|principal|manager|director|sales|marketing|ii|iii|iv|architect)\b/i.test(t)) return;
-  const desc=(j.content||'').replace(/&lt;.*?&gt;|<[^>]*>|&nbsp;/gi,' ').replace(/\s+/g,' ');
-  const intern=/\bintern(ship)?\b/i.test(t);
-  const junior=/\b(graduate|new grad|junior|entry.level|fresher|trainee|associate|i|1)\b/i.test(t);
-  if (!intern && !/engineer|scientist|developer/i.test(t)) return;
-  if (/\b([3-9]|\d{2})\+? years? (of )?(relevant |industry |professional |work )?experience/i.test(desc)) return;
-  const hits=['Python','TensorFlow','OpenCV','Keras','YOLO','RAG','LangGraph','FastAPI','LLM','computer vision','machine learning','deep learning','PostgreSQL','Docker'].filter(s=>new RegExp('\\b'+s+'s?\\b','i').test(t+' '+desc));
-  if(hits.length<2) return;
-  return {key:company+':'+j.id,score:hits.length+(intern?10:junior?7:0),text:[company+' | '+t,l,hits.join(', '),intern||junior?'Check start date and 2027 eligibility':'Check required experience',j.absolute_url].join('\n')};
-}
-
-function digest() {
-  const lock=LockService.getScriptLock();
-  if(!lock.tryLock(5000)) return;
+function getGmailContext() {
+  const appliedTokens = new Set();
+  const recentActivity = [];
+  if (typeof GmailApp === 'undefined') return { appliedTokens, recentActivity };
   try {
-    const props=PropertiesService.getScriptProperties();
-    const today=Utilities.formatDate(new Date(),zone,'yyyy-MM-dd');
-    if(props.getProperty('sent')===today) return;
-    const seen=JSON.parse(props.getProperty('seen')||'[]'), rows=[], failed=[];
-    for(const company of companies){
-      try {
-        const result=UrlFetchApp.fetch('https://boards-api.greenhouse.io/v1/boards/'+company+'/jobs?content=true',{muteHttpExceptions:true});
-        for(const job of JSON.parse(result.getContentText()).jobs){
-          const r=rank(company,job);
-          if(r && !seen.includes(r.key)) rows.push(r);
-        }
-      }catch(e){failed.push(company);}
+    const threads = GmailApp.search(
+      '(subject:(application OR applied OR assessment OR interview OR shortlist OR "thank you for applying") OR "thank you for applying") newer_than:21d',
+      0,
+      25
+    );
+    for (const thread of threads) {
+      const msg = thread.getMessages().slice(-1)[0];
+      const subj = thread.getFirstMessageSubject() || '(No subject)';
+      const from = msg ? msg.getFrom() : '';
+      const dateStr = msg ? Utilities.formatDate(msg.getDate(), zone, 'dd MMM') : '';
+      const preview = (subj + ' ' + from).toLowerCase();
+      for (const name of ghCompanies.concat(leverCompanies, ['acuron', 's18labx', 'canonical'])) {
+        if (preview.includes(name.toLowerCase())) appliedTokens.add(name.toLowerCase());
+      }
+      if (recentActivity.length < 8) {
+        recentActivity.push(dateStr + ' | ' + subj + ' (' + from.replace(/<[^>]+>/g, '').trim() + ')');
+      }
     }
-    const best=rows.sort((a,b)=>b.score-a.score).slice(0,10);
-    const body=['AI/ML shortlist for '+today,'Recommendations only. No applications submitted.',...best.map(r=>r.text),
-      best.length<5?'Fewer than five new matches found.':'',
-      failed.length?'Unavailable boards: '+failed.join(', '):'All boards checked.'].filter(Boolean).join('\n\n');
-    MailApp.sendEmail(recipient,'AI/ML openings | '+today+' | '+best.length+' new',body);
-    props.setProperties({sent:today,seen:JSON.stringify(seen.concat(best.map(r=>r.key)).slice(-200))});
-  }finally{lock.releaseLock();}
+  } catch (e) {
+    recentActivity.push('Gmail scan skipped or permission pending: ' + e.message);
+  }
+  return { appliedTokens, recentActivity };
+}
+
+function rank(company, j, appliedTokens) {
+  const t = j.title || '';
+  const l = (j.location && j.location.name) || '';
+  if (String(j.id) === '7723230003' || !/^https:\/\//.test(j.absolute_url || '')) return;
+  if (appliedTokens && appliedTokens.has(company.toLowerCase())) return;
+  if (!isTargetLocation(l)) return;
+  if (!/\b(ai|ml|aiml|genai|generative ai|machine learning|computer vision|deep learning|llms?|artificial intelligence|nlp|python|software)\b/i.test(t)) return;
+  if (/\b(senior|sr|staff|lead|manager|principal|director|sales|marketing|ii|iii|iv|architect)\b/i.test(t)) return;
+  const desc = (j.content || '').replace(/&lt;.*?&gt;|<[^>]*>|&nbsp;/gi, ' ').replace(/\s+/g, ' ');
+  const intern = /\bintern(ship)?\b/i.test(t);
+  const junior = /\b(graduate|new grad|junior|entry.level|fresher|trainee|associate|i|1)\b/i.test(t);
+  if (!intern && !junior && !/engineer|scientist|developer/i.test(t)) return;
+  if (!intern && /\b([2-9]|\d{2})\+?\s*years?\b.{0,30}\bexperience\b/i.test(desc)) return;
+  if (/\b(phd required|must hold a phd|doctorate required|must have graduated)\b/i.test(desc)) return;
+  const hits = [
+    'Python', 'PyTorch', 'TensorFlow', 'OpenCV', 'Keras', 'YOLO', 'SAM 2.1', 'RT-DETR', 'ONNX',
+    'RAG', 'LangGraph', 'FastAPI', 'LLM', 'Generative AI', 'computer vision', 'machine learning',
+    'deep learning', 'PostgreSQL', 'Docker', 'Next.js', 'TypeScript'
+  ].filter(s => new RegExp('(?<!\\w)' + s.replace('.', '\\.') + 's?(?!\\w)', 'i').test(t + ' ' + desc));
+  if (hits.length < 2) return;
+  const clues = [];
+  if (/\b(assessment|assignment|take[- ]home|coding test|online test|hackerrank|codility|work sample)\b/i.test(desc)) clues.push('Assessment/Task');
+  if (/\b(cv shortlist|resume shortlist|shortlist\w* (?:from|via|based on) (?:cv|resume))\b/i.test(desc)) clues.push('CV Shortlist');
+  if (/\b(telephonic|phone call|phone screen|hr call|direct hr|no interview)\b/i.test(desc)) clues.push('HR/Phone');
+  const updated = (j.updated_at || j.first_published || '').slice(0, 10);
+  const days = updated ? Math.max(0, Math.floor((Date.now() - Date.parse(updated)) / 86400000)) : 999;
+  const recencyBonus = days <= 3 ? 10 : days <= 7 ? 6 : days <= 21 ? 3 : 0;
+  const puneOnsiteBonus = /\bpune\b/i.test(l) && !/\bremote\b/i.test(l) ? 4 : 0;
+  return {
+    key: company + ':' + j.id,
+    score: hits.length + (intern ? 10 : junior ? 7 : 0) + recencyBonus + (clues.length ? 3 : 0) + puneOnsiteBonus,
+    text: [
+      company + ' | ' + t,
+      l + (updated ? ' | Updated ' + updated : '') + (clues.length ? ' | ' + clues.join(', ') : ''),
+      'Skills: ' + hits.join(', '),
+      intern || junior ? 'Check start date and 2027 eligibility' : 'Check required experience',
+      j.absolute_url
+    ].join('\n')
+  };
+}
+
+function digest(forceSend) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const today = Utilities.formatDate(new Date(), zone, 'yyyy-MM-dd');
+    if (!forceSend && props.getProperty('sent') === today) return;
+
+    const { appliedTokens, recentActivity } = getGmailContext();
+    const seen = JSON.parse(props.getProperty('seen') || '[]');
+    const rows = [], failed = [];
+
+    for (const company of ghCompanies) {
+      try {
+        const res = UrlFetchApp.fetch('https://boards-api.greenhouse.io/v1/boards/' + company + '/jobs?content=true', { muteHttpExceptions: true });
+        for (const job of JSON.parse(res.getContentText()).jobs || []) {
+          const r = rank(company, job, appliedTokens);
+          if (r && !seen.includes(r.key)) rows.push(r);
+        }
+      } catch (e) { failed.push(company); }
+    }
+
+    for (const company of leverCompanies) {
+      try {
+        const res = UrlFetchApp.fetch('https://api.lever.co/v0/postings/' + company + '?mode=json', { muteHttpExceptions: true });
+        for (const p of JSON.parse(res.getContentText()) || []) {
+          const loc = ((p.categories && p.categories.location) || '') + (p.workplaceType ? ' (' + p.workplaceType + ')' : '');
+          const desc = (p.descriptionPlain || '') + ' ' + (p.lists || []).map(x => (x.text || '') + ' ' + (x.content || '')).join(' ');
+          const iso = p.createdAt ? new Date(p.createdAt).toISOString() : '';
+          const r = rank(company, { id: p.id, title: p.text, location: { name: loc }, content: desc, absolute_url: p.hostedUrl, updated_at: iso }, appliedTokens);
+          if (r && !seen.includes(r.key)) rows.push(r);
+        }
+      } catch (e) { failed.push(company); }
+    }
+
+    for (const page of officialPages) {
+      try {
+        const html = UrlFetchApp.fetch(page.url, { muteHttpExceptions: true }).getContentText();
+        const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        if (text.length > 200 && !/\b(position closed|no longer accepting|applications? closed|page not found)\b/i.test(text)) {
+          const r = rank(page.company, { id: page.company, title: page.title, location: { name: page.location }, content: text, absolute_url: page.url, updated_at: today }, appliedTokens);
+          if (r && !seen.includes(r.key)) rows.push(r);
+        }
+      } catch (e) { failed.push(page.company); }
+    }
+
+    const best = rows.sort((a, b) => b.score - a.score).slice(0, 12);
+    const portalLinks = [
+      'Quick Check Portals (Assessments / Direct HR / Recent):',
+      '- Internshala WFH AI/ML/CV: https://internshala.com/internships/work-from-home-artificial-intelligence-ai,computer-vision,machine-learning-internships/',
+      '- Internshala Pune AI/ML/Python: https://internshala.com/internships/artificial-intelligence-ai,machine-learning,python-internship-in-pune/',
+      '- insiderOne 10-min Assessments: https://www.insiderone.in/skills',
+      '- Unstop Open ML/AI: https://unstop.com/internships?oppstatus=open&searchTerm=Machine%20Learning',
+      '- Wellfound India Startups: https://wellfound.com/jobs'
+    ].join('\n');
+
+    const body = [
+      'Daily AI/ML & Computer Vision Digest (Onsite Pune / Mumbai / Remote) — ' + today,
+      'Recommendations only. Runs in Google Cloud at 9:00 AM IST even when PC is off.',
+      recentActivity.length ? 'Recent Gmail Application / HR Emails:\n- ' + recentActivity.join('\n- ') : 'Recent Gmail Application / HR Emails: None matched in last 21 days.',
+      best.length ? 'Top New / Unseen Openings:\n\n' + best.map(r => r.text).join('\n\n') : 'No brand-new ATS matches today beyond previously seen roles.',
+      portalLinks,
+      failed.length ? 'Unavailable sources: ' + failed.join(', ') : 'All sources checked.'
+    ].join('\n\n');
+
+    MailApp.sendEmail(recipient, 'AI/ML Digest (Pune/Mumbai/Remote) | ' + today + ' | ' + best.length + ' new', body);
+    props.setProperties({ sent: today, seen: JSON.stringify(seen.concat(best.map(r => r.key)).slice(-250)) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testNow() {
+  digest(true);
 }

@@ -1,0 +1,31 @@
+name: Daily 9 AM IST Job Digest
+
+on:
+  schedule:
+    # 03:30 UTC == 09:00 AM IST (Asia/Kolkata) every day, even when PC is off
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  daily-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run job finder and Gmail digest
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DIGEST_RECIPIENT: sharvilvichare2704@gmail.com
+        run: |
+          python finder.py
+          python cloud_email.py
+      - name: Upload daily report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-job-digest
+          path: |
+            matches.html
+            daily_digest.txt

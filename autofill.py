@@ -1,21 +1,38 @@
 import sys, re
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent / ".packages"))
-from playwright.sync_api import sync_playwright
-from finder import boards, fetch, match, extract, pymupdf, ThreadPoolExecutor
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+from finder import DEFAULT_PROFILE, boards, fetch, match, extract, pymupdf, ThreadPoolExecutor
 
 resume = Path(r"D:\B.Tech\Sharvil_AIML.pdf")
+DEFAULT_DATA = {
+    "first_name": "Sharvil",
+    "last_name": "Vichare",
+    "email": "sharvilvichare2704@gmail.com",
+    "phone": "8263072405",
+    "linkedin": "https://linkedin.com/in/sharvil-vichare-1bb7a0314",
+    "github": "https://github.com/SharvilVichare2005",
+}
 
 def profile():
-    with pymupdf.open(resume) as pdf:
-        text = "\n".join(p.get_text() for p in pdf)
-    first,last = text.splitlines()[0].title().split()
-    return extract(text), {
-        "first_name":first, "last_name":last,
-        "email":re.search(r"[\w.+-]+@[\w.-]+",text)[0],
-        "phone":re.search(r"\+91-(\d{10})",text)[1],
-        "linkedin":"https://"+re.search(r"linkedin.com/in/[\w-]+",text)[0],
-        "github":"https://"+re.search(r"github.com/[\w-]+",text)[0]}
+    if pymupdf is not None:
+        try:
+            with pymupdf.open(resume) as pdf:
+                text = "\n".join(p.get_text() for p in pdf)
+            first, last = text.splitlines()[0].title().split()
+            return extract(text), {
+                "first_name": first, "last_name": last,
+                "email": re.search(r"[\w.+-]+@[\w.-]+", text)[0],
+                "phone": re.search(r"\+91-(\d{10})", text)[1],
+                "linkedin": "https://" + re.search(r"linkedin.com/in/[\w-]+", text)[0],
+                "github": "https://" + re.search(r"github.com/[\w-]+", text)[0],
+            }
+        except Exception:
+            pass
+    return set(DEFAULT_PROFILE), dict(DEFAULT_DATA)
 
 def form_url(board,job_id):
     return f"https://job-boards.greenhouse.io/embed/job_app?for={board}&token={int(job_id)}"
@@ -58,6 +75,8 @@ def main():
     if not choices:
         print("No qualifying matches.")
         return
+    if sync_playwright is None:
+        sys.exit("Playwright is not installed. Run: pip install playwright && playwright install msedge")
     print("Opening a form enters contact details on the employer's site. Sites may save drafts.")
     with sync_playwright() as p:
         browser=p.chromium.launch(channel="msedge",headless=False)
