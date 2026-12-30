@@ -1,10 +1,10 @@
-import sys, re
+import os, sys, re
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent / ".packages"))
 from playwright.sync_api import sync_playwright
 from finder import boards, fetch, match, extract, pymupdf, ThreadPoolExecutor
 
-resume = Path(r"D:\B.Tech\Sharvil_AIML.pdf")
+resume = Path(os.environ.get("RESUME_PATH", r"D:\B.Tech\Sharvil_AIML.pdf"))
 
 def profile():
     with pymupdf.open(resume) as pdf:
