@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {rank,fill} from './match.mjs';
+const sample={id:123,title:'AI Intern',location:{name:'Pune'},content:'Python RAG LangGraph'};
+const j=rank('stripe',sample);
+assert.equal(j.score,3);
+for(const patch of [{id:7723230003},{title:'Senior AI Engineer'},{content:'Python'},{location:{name:'London'}}])assert(!rank('stripe',{...sample,...patch}));
+assert(!rank('unknown',sample));
+const fields={phone:'existing'};
+let text=j.title;
+const page={url:()=>j.url,locator:k=>({innerText:()=>text,count:()=>1,isVisible:()=>true,inputValue:()=>fields[k.split('#')[1]],fill:v=>fields[k.split('#')[1]]=v})};
+const data={email:'test@example.com',first_name:'Test',last_name:'Example',phone:'dummy'};
+for(let i=0;i<5;i++)assert.equal(await fill(page,j,data),'review required');
+assert.deepEqual(fields,{...data,phone:'existing'});
+text+=' Security code';
+assert.equal(await fill(page,j,data),'verification required');
+console.log('Mock form and eligibility checks passed');

@@ -1,0 +1,9 @@
+name = "aiml-private-probe"
+main = "probe.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+browser = { binding = "BROWSER" }
+[triggers]
+crons = []

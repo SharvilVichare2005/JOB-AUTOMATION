@@ -1,0 +1,15 @@
+.packages/
+__pycache__/
+matches.html
+prepared.txt
+daily*.log
+drafts/
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.log
+resume*.pdf
+Sharvil_AIML.pdf

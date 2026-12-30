@@ -1,0 +1,18 @@
+import {randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+const profile=JSON.parse(execFileSync('python',['-c','from autofill import profile; import json; print(json.dumps(profile()[1]))'],{cwd:'..',encoding:'utf8'}));
+profile.phone='+91'+profile.phone;
+const pdf=readFileSync('D:/B.Tech/Sharvil_AIML.pdf');
+if(pdf.subarray(0,5).toString()!=='%PDF-'||!profile.email||!/^\+91\d{10}$/.test(profile.phone))throw Error('Invalid profile');
+const key=randomBytes(32), iv=randomBytes(12);
+const cipher=createCipheriv('aes-256-gcm',key,iv);
+const plain=Buffer.from(JSON.stringify({profile,pdf:pdf.toString('base64')}));
+const encrypted=Buffer.concat([cipher.update(plain),cipher.final()]);
+const verify=createDecipheriv('aes-256-gcm',key,iv);
+verify.setAuthTag(cipher.getAuthTag());
+if(!Buffer.concat([verify.update(encrypted),verify.final()]).equals(plain))throw Error('Encryption failed');
+const blob=Buffer.concat([iv,encrypted,cipher.getAuthTag()]).toString('base64');
+const result=execFileSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','secret','put','APPLICANT_KEY','-c','wrangler.toml'],{input:key.toString('base64'),encoding:'utf8'});
+writeFileSync('applicant.enc.mjs','export default '+JSON.stringify(blob)+';\n');
+console.log(result.split('\n').slice(-3).join('\n'), 'Verified PDF bytes',pdf.length);

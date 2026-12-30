@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@cloudflare/playwright": "1.4.0",
+    "wrangler": "4.174.0"
+  }
+}
