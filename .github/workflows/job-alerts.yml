@@ -3,7 +3,6 @@ name: AI/ML job alerts
 on:
   schedule:
     - cron: "30 * * * *"
-    - cron: "30 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,15 +18,28 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pymupdf requests
-      - name: Scan public job boards
+      - name: Restore seen-opportunities cache
+        uses: actions/cache@v4
+        with:
+          path: .alert_state.json
+          key: alert-state-${{ github.run_id }}
+          restore-keys: alert-state-
+      - name: Scan public job boards for new opportunities
         env:
           RESUME_PATH: /tmp/Sharvil_AIML.pdf
           RESUME_B64: ${{ secrets.RESUME_B64 }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          JOB_ALERT_RECIPIENT: ${{ secrets.JOB_ALERT_RECIPIENT }}
+          ONLY_NEW: "1"
+          SKIP_SMTP_SEND: "1"
         run: |
           if [ -n "$RESUME_B64" ]; then echo "$RESUME_B64" | base64 -d > "$RESUME_PATH"; fi
           python finder.py
           python cloud_email.py
-      - name: Email report
+      - name: Email report only if new matches exist
         env:
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
@@ -37,8 +49,10 @@ jobs:
           RESUME_PATH: /tmp/Sharvil_AIML.pdf
           REPORT_PATH: matches.html
           SUMMARY_PATH: daily_digest.txt
+          ONLY_NEW: "1"
         run: python notify_email.py
       - name: Upload scan artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: job-alert-report

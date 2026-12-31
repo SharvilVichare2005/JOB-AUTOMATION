@@ -13,6 +13,14 @@ const leverCompanies = (
   'haptik observeai browserstack postman quizizz zerodha paytm upstox sprinto freshworks'
 ).split(' ');
 
+const ashbyCompanies = 'supabase elevenlabs modal perplexity'.split(' ');
+
+const remoteFeeds = [
+  { name: 'Remotive Dev', url: 'https://remotive.com/api/remote-jobs?category=software-dev&limit=50', kind: 'remotive' },
+  { name: 'Remotive Data', url: 'https://remotive.com/api/remote-jobs?category=data&limit=50', kind: 'remotive' },
+  { name: 'Himalayas', url: 'https://himalayas.app/jobs/api?limit=50', kind: 'himalayas' }
+];
+
 const officialPages = [
   {
     company: 'Acuron AI',
@@ -29,6 +37,10 @@ const officialPages = [
 ];
 
 const foreignRemoteRe = /\b(us|usa|united states|u\.s\.|uk|united kingdom|canada|ontario|toronto|calgary|montreal|brazil|poland|israel|austria|germany|france|emea|europe|latam|austin|seattle|san francisco|nyc|new york|chicago|dallas|houston|taipei|singapore|japan|australia)\b/i;
+
+function normUrl(u) {
+  return (u || '').split('?')[0].replace(/\/+$/, '').toLowerCase();
+}
 
 function isTargetLocation(l) {
   if (!l) return false;
@@ -82,7 +94,7 @@ function getGmailContext(seenHrIds) {
       const snippet = msg && msg.getPlainBody ? msg.getPlainBody().replace(/\s+/g, ' ').trim().slice(0, 140) : '';
       const preview = (subj + ' ' + from + ' ' + snippet).toLowerCase();
 
-      for (const name of ghCompanies.concat(leverCompanies, ['acuron', 's18labx', 'canonical'])) {
+      for (const name of ghCompanies.concat(leverCompanies, ashbyCompanies, ['acuron', 's18labx', 'canonical'])) {
         if (preview.includes(name.toLowerCase())) appliedTokens.add(name.toLowerCase());
       }
 
@@ -94,7 +106,7 @@ function getGmailContext(seenHrIds) {
           newHrAlerts.push(line);
           newHrIds.push(key);
         }
-      } else if (recentActivity.length < 6) {
+      } else if (recentActivity.length < 4) {
         recentActivity.push(dateStr + ' | ' + subj + ' (' + from.replace(/<[^>]+>/g, '').trim() + ')');
       }
     }
@@ -107,7 +119,8 @@ function getGmailContext(seenHrIds) {
 function rank(company, j, appliedTokens) {
   const t = j.title || '';
   const l = (j.location && j.location.name) || '';
-  if (String(j.id) === '7723230003' || !/^https:\/\//.test(j.absolute_url || '')) return;
+  const rawUrl = j.absolute_url || '';
+  if (String(j.id) === '7723230003' || !/^https:\/\//.test(rawUrl)) return;
   if (appliedTokens && appliedTokens.has(company.toLowerCase())) return;
   if (!isTargetLocation(l)) return;
   if (!/\b(ai|ml|aiml|genai|generative ai|machine learning|computer vision|deep learning|llms?|artificial intelligence|nlp|python|software)\b/i.test(t)) return;
@@ -136,15 +149,79 @@ function rank(company, j, appliedTokens) {
   const hrBonus = hrEmails.length ? 3 : 0;
   return {
     key: company + ':' + j.id,
+    urlKey: normUrl(rawUrl),
     score: hits.length + (intern ? 10 : junior ? 7 : 0) + recencyBonus + (clues.length ? 3 : 0) + puneOnsiteBonus + hrBonus,
     text: [
       company + ' | ' + t,
       l + (updated ? ' | Updated ' + updated : '') + (clues.length ? ' | ' + clues.join(', ') : ''),
       'Skills: ' + hits.join(', ') + (hrEmails.length ? ' | Direct HR Email: ' + hrEmails.join(', ') : ''),
       intern || junior ? 'Check start date and 2027 eligibility' : 'Check required experience',
-      j.absolute_url
+      rawUrl
     ].join('\n')
   };
+}
+
+function collectAll(seen, seenUrls, appliedTokens, today) {
+  const rows = [], failed = [];
+  const accept = r => {
+    if (!r) return;
+    if (seen.includes(r.key) || seenUrls.includes(r.urlKey)) return;
+    if (rows.some(x => x.urlKey === r.urlKey || x.key === r.key)) return;
+    rows.push(r);
+  };
+
+  for (const company of ghCompanies) {
+    try {
+      const res = UrlFetchApp.fetch('https://boards-api.greenhouse.io/v1/boards/' + company + '/jobs?content=true', { muteHttpExceptions: true });
+      for (const job of JSON.parse(res.getContentText()).jobs || []) accept(rank(company, job, appliedTokens));
+    } catch (e) { failed.push(company); }
+  }
+
+  for (const company of leverCompanies) {
+    try {
+      const res = UrlFetchApp.fetch('https://api.lever.co/v0/postings/' + company + '?mode=json', { muteHttpExceptions: true });
+      for (const p of JSON.parse(res.getContentText()) || []) {
+        const loc = ((p.categories && p.categories.location) || '') + (p.workplaceType ? ' (' + p.workplaceType + ')' : '');
+        const desc = (p.descriptionPlain || '') + ' ' + (p.lists || []).map(x => (x.text || '') + ' ' + (x.content || '')).join(' ');
+        const iso = p.createdAt ? new Date(p.createdAt).toISOString() : '';
+        accept(rank(company, { id: p.id, title: p.text, location: { name: loc }, content: desc, absolute_url: p.hostedUrl, updated_at: iso }, appliedTokens));
+      }
+    } catch (e) { failed.push(company); }
+  }
+
+  for (const company of ashbyCompanies) {
+    try {
+      const res = UrlFetchApp.fetch('https://api.ashbyhq.com/posting-api/job-board/' + company, { muteHttpExceptions: true });
+      for (const p of JSON.parse(res.getContentText()).jobs || []) {
+        const loc = (p.location || '') + (p.isRemote && !/remote/i.test(p.location || '') ? ' (Remote)' : '');
+        accept(rank(company, { id: p.id || p.jobUrl, title: p.title, location: { name: loc }, content: p.descriptionPlain || p.descriptionHtml || '', absolute_url: p.jobUrl, updated_at: p.publishedAt || '' }, appliedTokens));
+      }
+    } catch (e) { failed.push(company); }
+  }
+
+  for (const feed of remoteFeeds) {
+    try {
+      const res = UrlFetchApp.fetch(feed.url, { muteHttpExceptions: true });
+      for (const p of JSON.parse(res.getContentText()).jobs || []) {
+        const loc = feed.kind === 'himalayas' ? ((p.locationRestrictions || []).join(', ') || 'Worldwide') : (p.candidate_required_location || 'Worldwide');
+        const iso = feed.kind === 'himalayas' && typeof p.pubDate === 'number' ? new Date(p.pubDate * 1000).toISOString() : (p.publication_date || '');
+        const url = feed.kind === 'himalayas' ? (p.applicationLink || p.guid || '') : (p.url || '');
+        accept(rank(feed.name, { id: p.id || p.guid || url, title: p.title, location: { name: loc }, content: p.description || '', absolute_url: url, updated_at: iso }, appliedTokens));
+      }
+    } catch (e) { failed.push(feed.name); }
+  }
+
+  for (const page of officialPages) {
+    try {
+      const html = UrlFetchApp.fetch(page.url, { muteHttpExceptions: true }).getContentText();
+      const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      if (text.length > 200 && !/\b(position closed|no longer accepting|applications? closed|page not found)\b/i.test(text)) {
+        accept(rank(page.company, { id: page.company, title: page.title, location: { name: page.location }, content: text, absolute_url: page.url, updated_at: today }, appliedTokens));
+      }
+    } catch (e) { failed.push(page.company); }
+  }
+
+  return { rows: rows.sort((a, b) => b.score - a.score), failed };
 }
 
 function digest(forceSend) {
@@ -156,80 +233,56 @@ function digest(forceSend) {
     const today = nowLabel.slice(0, 10);
 
     const seen = JSON.parse(props.getProperty('seen') || '[]');
+    const seenUrls = JSON.parse(props.getProperty('seenUrls') || '[]');
     const seenHrIds = JSON.parse(props.getProperty('seenHrIds') || '[]');
-    const { appliedTokens, newHrAlerts, newHrIds, recentActivity } = getGmailContext(seenHrIds);
-    const rows = [], failed = [];
+    const { appliedTokens, newHrAlerts, newHrIds } = getGmailContext(seenHrIds);
+    const { rows, failed } = collectAll(seen, seenUrls, appliedTokens, today);
 
-    for (const company of ghCompanies) {
-      try {
-        const res = UrlFetchApp.fetch('https://boards-api.greenhouse.io/v1/boards/' + company + '/jobs?content=true', { muteHttpExceptions: true });
-        for (const job of JSON.parse(res.getContentText()).jobs || []) {
-          const r = rank(company, job, appliedTokens);
-          if (r && !seen.includes(r.key)) rows.push(r);
-        }
-      } catch (e) { failed.push(company); }
-    }
-
-    for (const company of leverCompanies) {
-      try {
-        const res = UrlFetchApp.fetch('https://api.lever.co/v0/postings/' + company + '?mode=json', { muteHttpExceptions: true });
-        for (const p of JSON.parse(res.getContentText()) || []) {
-          const loc = ((p.categories && p.categories.location) || '') + (p.workplaceType ? ' (' + p.workplaceType + ')' : '');
-          const desc = (p.descriptionPlain || '') + ' ' + (p.lists || []).map(x => (x.text || '') + ' ' + (x.content || '')).join(' ');
-          const iso = p.createdAt ? new Date(p.createdAt).toISOString() : '';
-          const r = rank(company, { id: p.id, title: p.text, location: { name: loc }, content: desc, absolute_url: p.hostedUrl, updated_at: iso }, appliedTokens);
-          if (r && !seen.includes(r.key)) rows.push(r);
-        }
-      } catch (e) { failed.push(company); }
-    }
-
-    for (const page of officialPages) {
-      try {
-        const html = UrlFetchApp.fetch(page.url, { muteHttpExceptions: true }).getContentText();
-        const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-        if (text.length > 200 && !/\b(position closed|no longer accepting|applications? closed|page not found)\b/i.test(text)) {
-          const r = rank(page.company, { id: page.company, title: page.title, location: { name: page.location }, content: text, absolute_url: page.url, updated_at: today }, appliedTokens);
-          if (r && !seen.includes(r.key)) rows.push(r);
-        }
-      } catch (e) { failed.push(page.company); }
-    }
-
-    const best = rows.sort((a, b) => b.score - a.score).slice(0, 12);
-    if (!forceSend && best.length === 0 && newHrAlerts.length === 0) {
+    if (!forceSend && rows.length === 0 && newHrAlerts.length === 0) {
       props.setProperties({ lastChecked: nowLabel });
       return;
     }
 
-    const portalLinks = [
-      'HR Hiring Posts & Direct Resume-Shortlist Portals:',
-      '- LinkedIn HR Posts (AI/ML Intern + Resume, Past 7d): https://www.linkedin.com/search/results/content/?keywords=%22AI%2FML%20intern%22%20OR%20%22Machine%20Learning%20intern%22%20%22resume%22%20%28%22Pune%22%20OR%20%22Mumbai%22%20OR%20%22Remote%22%29&datePosted=%22past-week%22',
-      '- Internshala WFH AI/ML/CV: https://internshala.com/internships/work-from-home-artificial-intelligence-ai,computer-vision,machine-learning-internships/',
-      '- Internshala Pune AI/ML/Python: https://internshala.com/internships/artificial-intelligence-ai,machine-learning,python-internship-in-pune/',
-      '- insiderOne 10-min Assessments: https://www.insiderone.in/skills',
-      '- Unstop Open ML/AI: https://unstop.com/internships?oppstatus=open&searchTerm=Machine%20Learning',
-      '- Wellfound India Startups: https://wellfound.com/jobs',
-      '',
-      'Copy-Paste Reply to HR / Founder Asking for Resume:',
-      'Hi [Name], I am Sharvil Vichare (B.Tech CSE AI & ML, 2027), available immediately for an AI/ML, Computer Vision, or GenAI internship. Built SceneAI (FastAPI + Next.js + YOLO26/SAM 2.1/ONNX) and Axiom AI (LangGraph + pgvector, 98.4% recall, 1.1% hallucination rate). Sharing my resume for shortlisting (GitHub: github.com/SharvilVichare2005 | +91-8263072405).'
-    ].join('\n');
-
+    const best = rows.slice(0, 15);
     const body = [
-      'Instant AI/ML & HR Alert (Onsite Pune / Mumbai / Remote) — ' + nowLabel + ' IST',
-      'Runs automatically 24/7 in Google Cloud whenever a new HR/resume email or new matching opening appears.',
-      newHrAlerts.length ? 'NEW — HR / Resume-Shortlist & AI/ML Outreach in Gmail:\n- ' + newHrAlerts.join('\n- ') : 'NEW — HR / Resume-Shortlist Outreach in Gmail: None new since last check.',
-      best.length ? 'NEW — Matching Openings Found:\n\n' + best.map(r => r.text).join('\n\n') : 'NEW — Matching Openings Found: None new since last check.',
-      recentActivity.length ? 'Other Recent Gmail Application / Portal Emails:\n- ' + recentActivity.join('\n- ') : '',
-      portalLinks,
-      failed.length ? 'Unavailable sources: ' + failed.join(', ') : 'All sources checked.'
+      'New AI/ML & HR Opportunities Alert — ' + nowLabel + ' IST',
+      newHrAlerts.length ? 'NEW — HR / Resume-Shortlist & AI/ML Outreach in Gmail (' + newHrAlerts.length + '):\n- ' + newHrAlerts.join('\n- ') : '',
+      best.length ? 'NEW — Opportunities Not Previously Emailed (' + best.length + '):\n\n' + best.map(r => r.text).join('\n\n') : '',
+      best.length === 0 && newHrAlerts.length === 0 ? 'No brand-new opportunities or HR emails since previous baseline.' : '',
+      failed.length ? 'Unavailable sources: ' + failed.join(', ') : ''
     ].filter(Boolean).join('\n\n');
 
     const alertPrefix = newHrAlerts.length ? '[HR/Resume Alert: ' + newHrAlerts.length + '] ' : '';
-    MailApp.sendEmail(recipient, alertPrefix + 'AI/ML Alert | ' + nowLabel + ' IST | ' + best.length + ' new jobs, ' + newHrAlerts.length + ' HR', body);
+    MailApp.sendEmail(recipient, alertPrefix + 'New AI/ML Opportunities (' + best.length + ' jobs, ' + newHrAlerts.length + ' HR) | ' + nowLabel + ' IST', body);
     props.setProperties({
       lastChecked: nowLabel,
       sent: today,
-      seen: JSON.stringify(seen.concat(best.map(r => r.key)).slice(-400)),
-      seenHrIds: JSON.stringify(seenHrIds.concat(newHrIds).slice(-200))
+      seen: JSON.stringify(seen.concat(rows.map(r => r.key)).slice(-500)),
+      seenUrls: JSON.stringify(seenUrls.concat(rows.map(r => r.urlKey)).slice(-500)),
+      seenHrIds: JSON.stringify(seenHrIds.concat(newHrIds).slice(-300))
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncBaseline() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const nowLabel = Utilities.formatDate(new Date(), zone, 'yyyy-MM-dd HH:mm');
+    const today = nowLabel.slice(0, 10);
+    const seen = JSON.parse(props.getProperty('seen') || '[]');
+    const seenUrls = JSON.parse(props.getProperty('seenUrls') || '[]');
+    const seenHrIds = JSON.parse(props.getProperty('seenHrIds') || '[]');
+    const { appliedTokens, newHrIds } = getGmailContext(seenHrIds);
+    const { rows } = collectAll(seen, seenUrls, appliedTokens, today);
+    props.setProperties({
+      lastChecked: nowLabel,
+      seen: JSON.stringify(seen.concat(rows.map(r => r.key)).slice(-500)),
+      seenUrls: JSON.stringify(seenUrls.concat(rows.map(r => r.urlKey)).slice(-500)),
+      seenHrIds: JSON.stringify(seenHrIds.concat(newHrIds).slice(-300))
     });
   } finally {
     lock.releaseLock();

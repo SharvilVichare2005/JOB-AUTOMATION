@@ -1,9 +1,6 @@
-name: Daily 9 AM IST Job Digest
+name: Manual Daily Job Digest
 
 on:
-  schedule:
-    # 03:30 UTC == 09:00 AM IST (Asia/Kolkata) every day, even when PC is off
-    - cron: "30 3 * * *"
   workflow_dispatch:
 
 jobs:
@@ -22,6 +19,7 @@ jobs:
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           JOB_ALERT_RECIPIENT: ${{ secrets.JOB_ALERT_RECIPIENT }}
           DIGEST_RECIPIENT: sharvilvichare2704@gmail.com
+          ONLY_NEW: "0"
         run: |
           python finder.py
           python cloud_email.py

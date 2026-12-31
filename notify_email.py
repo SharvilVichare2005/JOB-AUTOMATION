@@ -1,4 +1,4 @@
-"""Send the latest scan report by email. No applications are submitted."""
+"""Send the latest scan report by email only when new matches exist."""
 import os
 import smtplib
 import sys
@@ -71,12 +71,19 @@ def send_report(subject: str, body: str) -> bool:
 
 if __name__ == "__main__":
     summary_path = Path(os.environ.get("SUMMARY_PATH", "daily_digest.txt"))
+    only_new = os.environ.get("ONLY_NEW", "1") != "0"
+    if only_new and not summary_path.is_file():
+        print("No new opportunities or HR alerts; skipping email.")
+        sys.exit(0)
     report = Path(os.environ.get("REPORT_PATH", "matches.html"))
     body = (
         summary_path.read_text(encoding="utf-8")
         if summary_path.is_file()
         else report.read_text(encoding="utf-8")
         if report.is_file()
-        else "No new matches."
+        else ""
     )
+    if not body.strip():
+        print("Empty alert body; skipping email.")
+        sys.exit(0)
     send_report(os.environ.get("JOB_ALERT_SUBJECT", "New AI/ML job matches"), body)

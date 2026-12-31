@@ -37,6 +37,8 @@ lever_boards = (
     "zerodha paytm upstox sprinto freshworks"
 ).split()
 
+ashby_boards = "supabase elevenlabs modal perplexity".split()
+
 skills = (
     "Python|TensorFlow|Keras|Scikit-learn|OpenCV|Deep Learning|Computer Vision|"
     "Object Detection|YOLO|SAM 2.1|RT-DETR|ONNX|LLM|LangGraph|RAG|FastAPI|SQL|"
@@ -199,6 +201,70 @@ def fetch_lever(board):
         return None
 
 
+def fetch_ashby(board):
+    try:
+        req = Request(
+            f"https://api.ashbyhq.com/posting-api/job-board/{board}",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urlopen(req, timeout=15) as response:
+            postings = json.load(response).get("jobs", [])
+        jobs = []
+        for p in postings:
+            loc = p.get("location") or ("Remote" if p.get("isRemote") else "")
+            if p.get("isRemote") and "remote" not in loc.lower():
+                loc = f"{loc} (Remote)".strip()
+            iso = p.get("publishedAt") or ""
+            jobs.append({
+                "id": p.get("id") or p.get("jobUrl"),
+                "title": p.get("title", ""),
+                "location": {"name": loc},
+                "content": p.get("descriptionPlain") or p.get("descriptionHtml") or "",
+                "absolute_url": p.get("jobUrl", ""),
+                "updated_at": iso,
+                "first_published": iso,
+            })
+        return jobs
+    except Exception:
+        return None
+
+
+def fetch_remote_feeds(feed_name):
+    urls = {
+        "remotive_dev": "https://remotive.com/api/remote-jobs?category=software-dev&limit=50",
+        "remotive_data": "https://remotive.com/api/remote-jobs?category=data&limit=50",
+        "himalayas": "https://himalayas.app/jobs/api?limit=50",
+    }
+    try:
+        req = Request(urls[feed_name], headers={"User-Agent": "Mozilla/5.0"})
+        with urlopen(req, timeout=15) as response:
+            postings = json.load(response).get("jobs", [])
+        jobs = []
+        for p in postings:
+            if feed_name == "himalayas":
+                locs = p.get("locationRestrictions") or []
+                loc = ", ".join(locs) if locs else "Worldwide"
+                iso_ts = p.get("pubDate")
+                iso = datetime.fromtimestamp(iso_ts, tz=timezone.utc).isoformat() if isinstance(iso_ts, (int, float)) else ""
+                url = p.get("applicationLink") or p.get("guid") or ""
+            else:
+                loc = p.get("candidate_required_location") or "Worldwide"
+                iso = p.get("publication_date") or ""
+                url = p.get("url") or ""
+            jobs.append({
+                "id": p.get("id") or p.get("guid") or url,
+                "title": p.get("title", ""),
+                "location": {"name": loc},
+                "content": p.get("description") or "",
+                "absolute_url": url,
+                "updated_at": iso,
+                "first_published": iso,
+            })
+        return jobs
+    except Exception:
+        return None
+
+
 def fetch_official(cfg):
     """Fetch an official company career page and normalize to a job dict if open."""
     try:
@@ -237,13 +303,21 @@ def collect_matches(profile, all_india=False):
     sources = (
         [("greenhouse", b) for b in boards]
         + [("lever", b) for b in lever_boards]
+        + [("ashby", b) for b in ashby_boards]
+        + [("feed", f) for f in ("remotive_dev", "remotive_data", "himalayas")]
         + [("official", cfg) for cfg in OFFICIAL_PAGES]
     )
     rows, unavailable = {}, []
     with ThreadPoolExecutor(12) as pool:
         futs = []
         for src, item in sources:
-            fn = fetch if src == "greenhouse" else fetch_lever if src == "lever" else fetch_official
+            fn = (
+                fetch if src == "greenhouse"
+                else fetch_lever if src == "lever"
+                else fetch_ashby if src == "ashby"
+                else fetch_remote_feeds if src == "feed"
+                else fetch_official
+            )
             futs.append(pool.submit(fn, item))
         for (src, item), jobs in zip(sources, [f.result() for f in futs]):
             board = item["board"] if src == "official" else item

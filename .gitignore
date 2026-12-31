@@ -2,6 +2,7 @@
 __pycache__/
 matches.html
 daily_digest.txt
+.alert_state.json
 APPLY_LAUNCHPAD.html
 prepared.txt
 daily*.log
