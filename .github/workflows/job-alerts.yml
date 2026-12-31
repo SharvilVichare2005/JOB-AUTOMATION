@@ -25,12 +25,23 @@ jobs:
           RESUME_B64: ${{ secrets.RESUME_B64 }}
         run: |
           if [ -n "$RESUME_B64" ]; then echo "$RESUME_B64" | base64 -d > "$RESUME_PATH"; fi
-          python daily.py > matches.html || true
+          python finder.py
+          python cloud_email.py
       - name: Email report
         env:
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           JOB_ALERT_RECIPIENT: ${{ secrets.JOB_ALERT_RECIPIENT }}
           RESUME_PATH: /tmp/Sharvil_AIML.pdf
           REPORT_PATH: matches.html
+          SUMMARY_PATH: daily_digest.txt
         run: python notify_email.py
+      - name: Upload scan artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-alert-report
+          path: |
+            matches.html
+            daily_digest.txt

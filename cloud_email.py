@@ -90,7 +90,7 @@ def send_gmail(user, app_password, recipient, subject, body, attachment_path=Non
 
 def main():
     user = (os.environ.get("GMAIL_USER") or os.environ.get("SMTP_USERNAME") or DEFAULT_RECIPIENT).strip()
-    app_pw = (os.environ.get("GMAIL_APP_PASSWORD") or os.environ.get("SMTP_APP_PASSWORD") or "").strip()
+    app_pw = (os.environ.get("GMAIL_APP_PASSWORD") or os.environ.get("SMTP_APP_PASSWORD") or "").replace(" ", "").strip()
     recipient = (os.environ.get("DIGEST_RECIPIENT") or os.environ.get("JOB_ALERT_RECIPIENT") or user or DEFAULT_RECIPIENT).strip()
 
     profile, _ = load_profile(r"D:\B.Tech\Sharvil_AIML.pdf")
