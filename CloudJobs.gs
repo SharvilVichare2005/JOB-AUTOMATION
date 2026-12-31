@@ -55,14 +55,15 @@ function extractHrEmails(text) {
 function install() {
   const previous = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'digest');
   previous.forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('digest').timeBased().inTimezone(zone).atHour(9).nearMinute(0).everyDays(1).create();
+  ScriptApp.newTrigger('digest').timeBased().everyMinutes(30).create();
 }
 
-function getGmailContext() {
+function getGmailContext(seenHrIds) {
   const appliedTokens = new Set();
-  const hrAlerts = [];
+  const newHrAlerts = [];
+  const newHrIds = [];
   const recentActivity = [];
-  if (typeof GmailApp === 'undefined') return { appliedTokens, hrAlerts, recentActivity };
+  if (typeof GmailApp === 'undefined') return { appliedTokens, newHrAlerts, newHrIds, recentActivity };
   try {
     const threads = GmailApp.search(
       '(hr OR recruiter OR talent OR hiring OR shortlist OR resume OR cv OR "ai/ml" OR aiml OR "machine learning" OR "computer vision" OR genai OR intern OR interview OR assessment OR telephonic OR application OR applied OR "thank you for applying") newer_than:21d',
@@ -74,9 +75,10 @@ function getGmailContext() {
 
     for (const thread of threads) {
       const msg = thread.getMessages().slice(-1)[0];
+      const msgId = msg && msg.getId ? msg.getId() : '';
       const subj = thread.getFirstMessageSubject() || '(No subject)';
       const from = msg ? msg.getFrom() : '';
-      const dateStr = msg ? Utilities.formatDate(msg.getDate(), zone, 'dd MMM') : '';
+      const dateStr = msg ? Utilities.formatDate(msg.getDate(), zone, 'dd MMM HH:mm') : '';
       const snippet = msg && msg.getPlainBody ? msg.getPlainBody().replace(/\s+/g, ' ').trim().slice(0, 140) : '';
       const preview = (subj + ' ' + from + ' ' + snippet).toLowerCase();
 
@@ -85,16 +87,21 @@ function getGmailContext() {
       }
 
       const line = dateStr + ' | ' + subj + ' — ' + from.replace(/<[^>]+>/g, '').trim() + (snippet ? ' | "' + snippet + '"' : '');
-      if (highPriorityRe.test(subj + ' ' + snippet) && !bulkRe.test(from)) {
-        if (hrAlerts.length < 10) hrAlerts.push(line);
-      } else if (recentActivity.length < 8) {
+      const isHr = highPriorityRe.test(subj + ' ' + snippet) && !bulkRe.test(from);
+      if (isHr) {
+        const key = msgId || (subj + '|' + from);
+        if (!seenHrIds.includes(key) && newHrAlerts.length < 10) {
+          newHrAlerts.push(line);
+          newHrIds.push(key);
+        }
+      } else if (recentActivity.length < 6) {
         recentActivity.push(dateStr + ' | ' + subj + ' (' + from.replace(/<[^>]+>/g, '').trim() + ')');
       }
     }
   } catch (e) {
     recentActivity.push('Gmail scan skipped or permission pending: ' + e.message);
   }
-  return { appliedTokens, hrAlerts, recentActivity };
+  return { appliedTokens, newHrAlerts, newHrIds, recentActivity };
 }
 
 function rank(company, j, appliedTokens) {
@@ -145,11 +152,12 @@ function digest(forceSend) {
   if (!lock.tryLock(5000)) return;
   try {
     const props = PropertiesService.getScriptProperties();
-    const today = Utilities.formatDate(new Date(), zone, 'yyyy-MM-dd');
-    if (!forceSend && props.getProperty('sent') === today) return;
+    const nowLabel = Utilities.formatDate(new Date(), zone, 'yyyy-MM-dd HH:mm');
+    const today = nowLabel.slice(0, 10);
 
-    const { appliedTokens, hrAlerts, recentActivity } = getGmailContext();
     const seen = JSON.parse(props.getProperty('seen') || '[]');
+    const seenHrIds = JSON.parse(props.getProperty('seenHrIds') || '[]');
+    const { appliedTokens, newHrAlerts, newHrIds, recentActivity } = getGmailContext(seenHrIds);
     const rows = [], failed = [];
 
     for (const company of ghCompanies) {
@@ -187,6 +195,11 @@ function digest(forceSend) {
     }
 
     const best = rows.sort((a, b) => b.score - a.score).slice(0, 12);
+    if (!forceSend && best.length === 0 && newHrAlerts.length === 0) {
+      props.setProperties({ lastChecked: nowLabel });
+      return;
+    }
+
     const portalLinks = [
       'HR Hiring Posts & Direct Resume-Shortlist Portals:',
       '- LinkedIn HR Posts (AI/ML Intern + Resume, Past 7d): https://www.linkedin.com/search/results/content/?keywords=%22AI%2FML%20intern%22%20OR%20%22Machine%20Learning%20intern%22%20%22resume%22%20%28%22Pune%22%20OR%20%22Mumbai%22%20OR%20%22Remote%22%29&datePosted=%22past-week%22',
@@ -201,18 +214,23 @@ function digest(forceSend) {
     ].join('\n');
 
     const body = [
-      'Daily AI/ML & Computer Vision Digest (Onsite Pune / Mumbai / Remote) — ' + today,
-      'Recommendations only. Runs in Google Cloud at 9:00 AM IST even when PC is off.',
-      hrAlerts.length ? 'PRIORITY — HR / Resume-Shortlist & AI/ML Outreach in Gmail:\n- ' + hrAlerts.join('\n- ') : 'PRIORITY — HR / Resume-Shortlist Outreach in Gmail: None detected in last 21 days.',
-      recentActivity.length ? 'Other Recent Gmail Application / Portal Emails:\n- ' + recentActivity.join('\n- ') : 'Other Recent Gmail Application / Portal Emails: None matched in last 21 days.',
-      best.length ? 'Top New / Unseen Openings:\n\n' + best.map(r => r.text).join('\n\n') : 'No brand-new ATS matches today beyond previously seen roles.',
+      'Instant AI/ML & HR Alert (Onsite Pune / Mumbai / Remote) — ' + nowLabel + ' IST',
+      'Runs automatically 24/7 in Google Cloud whenever a new HR/resume email or new matching opening appears.',
+      newHrAlerts.length ? 'NEW — HR / Resume-Shortlist & AI/ML Outreach in Gmail:\n- ' + newHrAlerts.join('\n- ') : 'NEW — HR / Resume-Shortlist Outreach in Gmail: None new since last check.',
+      best.length ? 'NEW — Matching Openings Found:\n\n' + best.map(r => r.text).join('\n\n') : 'NEW — Matching Openings Found: None new since last check.',
+      recentActivity.length ? 'Other Recent Gmail Application / Portal Emails:\n- ' + recentActivity.join('\n- ') : '',
       portalLinks,
       failed.length ? 'Unavailable sources: ' + failed.join(', ') : 'All sources checked.'
-    ].join('\n\n');
+    ].filter(Boolean).join('\n\n');
 
-    const alertPrefix = hrAlerts.length ? '[HR/Resume Alert: ' + hrAlerts.length + '] ' : '';
-    MailApp.sendEmail(recipient, alertPrefix + 'AI/ML Digest (Pune/Mumbai/Remote) | ' + today + ' | ' + best.length + ' new', body);
-    props.setProperties({ sent: today, seen: JSON.stringify(seen.concat(best.map(r => r.key)).slice(-250)) });
+    const alertPrefix = newHrAlerts.length ? '[HR/Resume Alert: ' + newHrAlerts.length + '] ' : '';
+    MailApp.sendEmail(recipient, alertPrefix + 'AI/ML Alert | ' + nowLabel + ' IST | ' + best.length + ' new jobs, ' + newHrAlerts.length + ' HR', body);
+    props.setProperties({
+      lastChecked: nowLabel,
+      sent: today,
+      seen: JSON.stringify(seen.concat(best.map(r => r.key)).slice(-400)),
+      seenHrIds: JSON.stringify(seenHrIds.concat(newHrIds).slice(-200))
+    });
   } finally {
     lock.releaseLock();
   }
