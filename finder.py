@@ -61,9 +61,11 @@ FOREIGN_REMOTE_RE = re.compile(
 )
 PROCESS_PATTERNS = {
     "Assessment / Task": r"assessment|assignment|take[- ]home|coding test|online test|hackerrank|codility|testgorilla|work sample",
-    "CV Shortlist": r"cv shortlist|resume shortlist|shortlist(?:ed|ing)?\s+(?:from|via|based on)\s+(?:cv|resume)|portfolio review",
+    "CV Shortlist": r"cv shortlist|resume shortlist|shortlist(?:ed|ing)?\s+(?:from|via|based on|for)?\s*(?:your\s+)?(?:cv|resume)|(?:send|share|email|drop)\s+(?:your\s+)?(?:cv|resume)|(?:cv|resume)\s+(?:for|to)\s+shortlist\w*",
     "Direct HR / Phone": r"telephonic|phone call|phone screen|hr call|direct hr|no interview",
 }
+IGNORE_EMAIL_RE = re.compile(r"^(?:no[-_.]?reply|donotreply|privacy|legal|support|security|abuse|gdpr|dpo|compliance|billing|info@example)@", re.I)
+EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 
 
 def contains(pattern, text):
@@ -93,6 +95,17 @@ def is_target_location(loc, all_india=False):
 
 def process_clues(text):
     return [label for label, pat in PROCESS_PATTERNS.items() if contains(pat, text)]
+
+
+def extract_hr_emails(text):
+    found = []
+    for addr in EMAIL_RE.findall(text or ""):
+        low = addr.lower()
+        if IGNORE_EMAIL_RE.search(low) or low.endswith((".png", ".jpg", ".svg", ".webp", ".example")):
+            continue
+        if low not in found:
+            found.append(low)
+    return found[:5]
 
 
 def job_date(job):
@@ -242,7 +255,8 @@ def collect_matches(profile, all_india=False):
                     desc = re.sub("<[^>]+>", " ", html.unescape(job.get("content") or ""))
                     dt_str, days = job_date(job)
                     clues = process_clues(desc)
-                    rows[row[-1]] = (*row, f"{board} [{src}]", dt_str, days, clues)
+                    hr_emails = extract_hr_emails(desc)
+                    rows[row[-1]] = (*row, f"{board} [{src}]", dt_str, days, clues, hr_emails)
     ordered = sorted(rows.values(), key=lambda r: (r[0], -r[9]), reverse=True)
     return ordered, unavailable, len(sources)
 
@@ -273,13 +287,14 @@ if __name__ == "__main__":
     <select id=proc><option value="">Any process</option><option value="Assessment / Task">Assessment / Task</option><option value="CV Shortlist">CV Shortlist</option><option value="Direct HR / Phone">Direct HR / Phone</option></select>
     <select id=rec><option value="">Any date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
     <span id=count></span></div>"""
-    for _, kind, title, loc, shared, missing, url, board, dt_str, days, clues in ordered:
+    for _, kind, title, loc, shared, missing, url, board, dt_str, days, clues, hr_emails in ordered:
         clue_html = "".join(f'<span class="tag">{e(c)}</span>' for c in clues)
         date_badge = f"Updated {e(dt_str)} ({days}d ago)" if dt_str else "Date unknown"
+        hr_html = f'<br><small>HR / Recruiting contact &mdash; {", ".join(e(m) for m in hr_emails)}</small>' if hr_emails else ""
         page += f"""<article data-kind="{kind}" data-loc="{e(loc.lower())}" data-clues="{e('|'.join(clues))}" data-days="{days}"><b>{kind}</b> &middot; {e(board.title())} &middot; {e(loc)} &middot; <small>{date_badge}</small>
         <h2><a href="{e(url)}" target="_blank" rel="noopener">{e(title)} &#8599;</a></h2>
         {clue_html}Shared skills &mdash; {', '.join(shared) or 'Title match only'}<br>
-        <small>Also mentioned &mdash; {', '.join(missing) or 'No additional tracked skills'}</small></article>"""
+        <small>Also mentioned &mdash; {', '.join(missing) or 'No additional tracked skills'}</small>{hr_html}</article>"""
     page += """<script>function filter(){let n=0;const maxD=rec.value?Number(rec.value):99999;for(const a of document.querySelectorAll('article')){
     const isRemote=a.dataset.loc.includes('remote')||a.dataset.loc.includes('worldwide')||a.dataset.loc.includes('anywhere');
     const locOk=!loc.value||(loc.value==='remote'?isRemote:loc.value==='pune_onsite'?(a.dataset.loc.includes('pune')&&!isRemote):a.dataset.loc.includes(loc.value));
@@ -294,6 +309,7 @@ if __name__ == "__main__":
         ("insiderOne — 10-min Skill Assessments", "https://www.insiderone.in/skills"),
         ("Unstop — AI/ML Internships & Challenges", "https://unstop.com/internships?oppstatus=open&searchTerm=Machine%20Learning"),
         ("Wellfound — India AI/ML Startups", "https://wellfound.com/jobs"),
+        ("LinkedIn Posts — HR Asking for AI/ML Intern Resumes (Past Week)", "https://www.linkedin.com/search/results/content/?keywords=%22AI%2FML%20intern%22%20OR%20%22Machine%20Learning%20intern%22%20%22resume%22%20%28%22Pune%22%20OR%20%22Mumbai%22%20OR%20%22Remote%22%29&datePosted=%22past-week%22"),
     ]
     for label, purl in portal_links:
         page += f'<p><a href="{e(purl)}" target="_blank" rel="noopener">{e(label)} &#8599;</a>'

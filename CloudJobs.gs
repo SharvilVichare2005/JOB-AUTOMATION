@@ -39,6 +39,19 @@ function isTargetLocation(l) {
   return false;
 }
 
+function extractHrEmails(text) {
+  const matches = (text || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+  const out = [];
+  for (const m of matches) {
+    const low = m.toLowerCase();
+    if (/^(no[-_.]?reply|donotreply|privacy|legal|support|security|abuse|gdpr|dpo|compliance|billing)@/.test(low)) continue;
+    if (/\.(png|jpg|svg|webp|example)$/.test(low)) continue;
+    if (!out.includes(low)) out.push(low);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 function install() {
   const previous = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'digest');
   previous.forEach(t => ScriptApp.deleteTrigger(t));
@@ -47,31 +60,41 @@ function install() {
 
 function getGmailContext() {
   const appliedTokens = new Set();
+  const hrAlerts = [];
   const recentActivity = [];
-  if (typeof GmailApp === 'undefined') return { appliedTokens, recentActivity };
+  if (typeof GmailApp === 'undefined') return { appliedTokens, hrAlerts, recentActivity };
   try {
     const threads = GmailApp.search(
-      '(subject:(application OR applied OR assessment OR interview OR shortlist OR "thank you for applying") OR "thank you for applying") newer_than:21d',
+      '(hr OR recruiter OR talent OR hiring OR shortlist OR resume OR cv OR "ai/ml" OR aiml OR "machine learning" OR "computer vision" OR genai OR intern OR interview OR assessment OR telephonic OR application OR applied OR "thank you for applying") newer_than:21d',
       0,
-      25
+      35
     );
+    const highPriorityRe = /\b(shortlist\w*|send\s+(?:your\s+)?(?:resume|cv)|share\s+(?:your\s+)?(?:resume|cv)|updated\s+(?:resume|cv)|(?:resume|cv)\s+for\s+shortlist\w*|ai\/?ml|aiml|machine learning|computer vision|genai|interview|assessment|telephonic|schedule\s+(?:a\s+)?call|hiring\s+.*intern)\b/i;
+    const bulkRe = /no[-_.]?reply|newsletter|digest|marketing|notifications?@/i;
+
     for (const thread of threads) {
       const msg = thread.getMessages().slice(-1)[0];
       const subj = thread.getFirstMessageSubject() || '(No subject)';
       const from = msg ? msg.getFrom() : '';
       const dateStr = msg ? Utilities.formatDate(msg.getDate(), zone, 'dd MMM') : '';
-      const preview = (subj + ' ' + from).toLowerCase();
+      const snippet = msg && msg.getPlainBody ? msg.getPlainBody().replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+      const preview = (subj + ' ' + from + ' ' + snippet).toLowerCase();
+
       for (const name of ghCompanies.concat(leverCompanies, ['acuron', 's18labx', 'canonical'])) {
         if (preview.includes(name.toLowerCase())) appliedTokens.add(name.toLowerCase());
       }
-      if (recentActivity.length < 8) {
+
+      const line = dateStr + ' | ' + subj + ' — ' + from.replace(/<[^>]+>/g, '').trim() + (snippet ? ' | "' + snippet + '"' : '');
+      if (highPriorityRe.test(subj + ' ' + snippet) && !bulkRe.test(from)) {
+        if (hrAlerts.length < 10) hrAlerts.push(line);
+      } else if (recentActivity.length < 8) {
         recentActivity.push(dateStr + ' | ' + subj + ' (' + from.replace(/<[^>]+>/g, '').trim() + ')');
       }
     }
   } catch (e) {
     recentActivity.push('Gmail scan skipped or permission pending: ' + e.message);
   }
-  return { appliedTokens, recentActivity };
+  return { appliedTokens, hrAlerts, recentActivity };
 }
 
 function rank(company, j, appliedTokens) {
@@ -96,19 +119,21 @@ function rank(company, j, appliedTokens) {
   if (hits.length < 2) return;
   const clues = [];
   if (/\b(assessment|assignment|take[- ]home|coding test|online test|hackerrank|codility|work sample)\b/i.test(desc)) clues.push('Assessment/Task');
-  if (/\b(cv shortlist|resume shortlist|shortlist\w* (?:from|via|based on) (?:cv|resume))\b/i.test(desc)) clues.push('CV Shortlist');
+  if (/\b(cv shortlist|resume shortlist|shortlist\w* (?:from|via|based on|for)? (?:your )?(?:cv|resume)|(?:send|share|email|drop) (?:your )?(?:cv|resume)|(?:cv|resume) (?:for|to) shortlist\w*)\b/i.test(desc)) clues.push('CV Shortlist');
   if (/\b(telephonic|phone call|phone screen|hr call|direct hr|no interview)\b/i.test(desc)) clues.push('HR/Phone');
+  const hrEmails = extractHrEmails(desc);
   const updated = (j.updated_at || j.first_published || '').slice(0, 10);
   const days = updated ? Math.max(0, Math.floor((Date.now() - Date.parse(updated)) / 86400000)) : 999;
   const recencyBonus = days <= 3 ? 10 : days <= 7 ? 6 : days <= 21 ? 3 : 0;
   const puneOnsiteBonus = /\bpune\b/i.test(l) && !/\bremote\b/i.test(l) ? 4 : 0;
+  const hrBonus = hrEmails.length ? 3 : 0;
   return {
     key: company + ':' + j.id,
-    score: hits.length + (intern ? 10 : junior ? 7 : 0) + recencyBonus + (clues.length ? 3 : 0) + puneOnsiteBonus,
+    score: hits.length + (intern ? 10 : junior ? 7 : 0) + recencyBonus + (clues.length ? 3 : 0) + puneOnsiteBonus + hrBonus,
     text: [
       company + ' | ' + t,
       l + (updated ? ' | Updated ' + updated : '') + (clues.length ? ' | ' + clues.join(', ') : ''),
-      'Skills: ' + hits.join(', '),
+      'Skills: ' + hits.join(', ') + (hrEmails.length ? ' | Direct HR Email: ' + hrEmails.join(', ') : ''),
       intern || junior ? 'Check start date and 2027 eligibility' : 'Check required experience',
       j.absolute_url
     ].join('\n')
@@ -123,7 +148,7 @@ function digest(forceSend) {
     const today = Utilities.formatDate(new Date(), zone, 'yyyy-MM-dd');
     if (!forceSend && props.getProperty('sent') === today) return;
 
-    const { appliedTokens, recentActivity } = getGmailContext();
+    const { appliedTokens, hrAlerts, recentActivity } = getGmailContext();
     const seen = JSON.parse(props.getProperty('seen') || '[]');
     const rows = [], failed = [];
 
@@ -163,24 +188,30 @@ function digest(forceSend) {
 
     const best = rows.sort((a, b) => b.score - a.score).slice(0, 12);
     const portalLinks = [
-      'Quick Check Portals (Assessments / Direct HR / Recent):',
+      'HR Hiring Posts & Direct Resume-Shortlist Portals:',
+      '- LinkedIn HR Posts (AI/ML Intern + Resume, Past 7d): https://www.linkedin.com/search/results/content/?keywords=%22AI%2FML%20intern%22%20OR%20%22Machine%20Learning%20intern%22%20%22resume%22%20%28%22Pune%22%20OR%20%22Mumbai%22%20OR%20%22Remote%22%29&datePosted=%22past-week%22',
       '- Internshala WFH AI/ML/CV: https://internshala.com/internships/work-from-home-artificial-intelligence-ai,computer-vision,machine-learning-internships/',
       '- Internshala Pune AI/ML/Python: https://internshala.com/internships/artificial-intelligence-ai,machine-learning,python-internship-in-pune/',
       '- insiderOne 10-min Assessments: https://www.insiderone.in/skills',
       '- Unstop Open ML/AI: https://unstop.com/internships?oppstatus=open&searchTerm=Machine%20Learning',
-      '- Wellfound India Startups: https://wellfound.com/jobs'
+      '- Wellfound India Startups: https://wellfound.com/jobs',
+      '',
+      'Copy-Paste Reply to HR / Founder Asking for Resume:',
+      'Hi [Name], I am Sharvil Vichare (B.Tech CSE AI & ML, 2027), available immediately for an AI/ML, Computer Vision, or GenAI internship. Built SceneAI (FastAPI + Next.js + YOLO26/SAM 2.1/ONNX) and Axiom AI (LangGraph + pgvector, 98.4% recall, 1.1% hallucination rate). Sharing my resume for shortlisting (GitHub: github.com/SharvilVichare2005 | +91-8263072405).'
     ].join('\n');
 
     const body = [
       'Daily AI/ML & Computer Vision Digest (Onsite Pune / Mumbai / Remote) — ' + today,
       'Recommendations only. Runs in Google Cloud at 9:00 AM IST even when PC is off.',
-      recentActivity.length ? 'Recent Gmail Application / HR Emails:\n- ' + recentActivity.join('\n- ') : 'Recent Gmail Application / HR Emails: None matched in last 21 days.',
+      hrAlerts.length ? 'PRIORITY — HR / Resume-Shortlist & AI/ML Outreach in Gmail:\n- ' + hrAlerts.join('\n- ') : 'PRIORITY — HR / Resume-Shortlist Outreach in Gmail: None detected in last 21 days.',
+      recentActivity.length ? 'Other Recent Gmail Application / Portal Emails:\n- ' + recentActivity.join('\n- ') : 'Other Recent Gmail Application / Portal Emails: None matched in last 21 days.',
       best.length ? 'Top New / Unseen Openings:\n\n' + best.map(r => r.text).join('\n\n') : 'No brand-new ATS matches today beyond previously seen roles.',
       portalLinks,
       failed.length ? 'Unavailable sources: ' + failed.join(', ') : 'All sources checked.'
     ].join('\n\n');
 
-    MailApp.sendEmail(recipient, 'AI/ML Digest (Pune/Mumbai/Remote) | ' + today + ' | ' + best.length + ' new', body);
+    const alertPrefix = hrAlerts.length ? '[HR/Resume Alert: ' + hrAlerts.length + '] ' : '';
+    MailApp.sendEmail(recipient, alertPrefix + 'AI/ML Digest (Pune/Mumbai/Remote) | ' + today + ' | ' + best.length + ' new', body);
     props.setProperties({ sent: today, seen: JSON.stringify(seen.concat(best.map(r => r.key)).slice(-250)) });
   } finally {
     lock.releaseLock();
