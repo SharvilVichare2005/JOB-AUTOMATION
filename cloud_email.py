@@ -22,6 +22,7 @@ HIGH_PRIORITY_HR_RE = re.compile(
     re.I,
 )
 BULK_SENDER_RE = re.compile(r"no[-_.]?reply|newsletter|digest|marketing|notifications?@", re.I)
+SELF_ALERT_SUBJECT_RE = re.compile(r"(New AI/ML Opportunities|AI/ML Alert|AI/ML Digest|\[HR/Resume Alert)", re.I)
 
 
 def norm_url(url: str) -> str:
@@ -69,6 +70,8 @@ def fetch_recent_gmail_activity(user, app_password, seen_hr_ids=None, days=21, l
                 hdr = email.message_from_bytes(raw[0][1])
                 subj = str(email.header.make_header(email.header.decode_header(hdr.get("Subject", ""))))
                 frm = hdr.get("From", "")
+                if user.lower() in frm.lower() or SELF_ALERT_SUBJECT_RE.search(subj):
+                    continue
                 mid = (hdr.get("Message-ID") or f"{subj}|{frm}").strip()
                 combined = f"{subj} {frm}"
                 if not HR_RESUME_RE.search(combined):
@@ -155,10 +158,10 @@ def main():
     ]
 
     out_txt = Path("daily_digest.txt")
-    if only_new and not fresh and not hr_requests:
+    if only_new and not fresh:
         if out_txt.exists():
             out_txt.unlink()
-        print(f"Checked {total - len(unavailable)}/{total} sources: 0 new opportunities and 0 new HR emails; skipping email.")
+        print(f"Checked {total - len(unavailable)}/{total} sources: 0 new opportunities; skipping email.")
         return
 
     body = build_digest_body(fresh, gmail_items, hr_requests=hr_requests)

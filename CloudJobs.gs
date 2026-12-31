@@ -3,15 +3,12 @@ const zone = 'Asia/Kolkata';
 
 const ghCompanies = (
   'enterpret stripe rubrik groww databricks cloudflare deliveroo zscaler twilio ' +
-  'canonical fractal phonepe cred razorpay meesho coinbase coursera reddit gitlab ' +
-  'airbnb scaleai togetherai anthropic datadog mongodb elastic newrelic hackerrank ' +
-  'alphasense cloudsek dunnhumby freshprints instawork truecaller zenoti'
+  'canonical coinbase gitlab airbnb scaleai togetherai anthropic datadog mongodb ' +
+  'elastic newrelic hackerrank alphasense cloudsek dunnhumby freshprints instawork ' +
+  'truecaller zenoti'
 ).split(' ');
 
-const leverCompanies = (
-  'sarvam ai4bharat krutrim wadhwaniai qure.ai parallelldots uniphore yellowai ' +
-  'haptik observeai browserstack postman quizizz zerodha paytm upstox sprinto freshworks'
-).split(' ');
+const leverCompanies = 'meesho cred paytm freshworks'.split(' ');
 
 const ashbyCompanies = 'supabase elevenlabs modal perplexity'.split(' ');
 
@@ -102,18 +99,20 @@ function getGmailContext(seenHrIds) {
   if (typeof GmailApp === 'undefined') return { appliedTokens, newHrAlerts, newHrIds, recentActivity };
   try {
     const threads = GmailApp.search(
-      '(hr OR recruiter OR talent OR hiring OR shortlist OR resume OR cv OR "ai/ml" OR aiml OR "machine learning" OR "computer vision" OR genai OR intern OR interview OR assessment OR telephonic OR application OR applied OR "thank you for applying") newer_than:21d',
+      '-from:me -subject:"New AI/ML Opportunities" -subject:"AI/ML Alert" -subject:"AI/ML Digest" (hr OR recruiter OR talent OR hiring OR shortlist OR resume OR cv OR "ai/ml" OR aiml OR "machine learning" OR "computer vision" OR genai OR intern OR interview OR assessment OR telephonic OR application OR applied OR "thank you for applying") newer_than:21d',
       0,
       35
     );
     const highPriorityRe = /\b(shortlist\w*|send\s+(?:your\s+)?(?:resume|cv)|share\s+(?:your\s+)?(?:resume|cv)|updated\s+(?:resume|cv)|(?:resume|cv)\s+for\s+shortlist\w*|ai\/?ml|aiml|machine learning|computer vision|genai|interview|assessment|telephonic|schedule\s+(?:a\s+)?call|hiring\s+.*intern)\b/i;
     const bulkRe = /no[-_.]?reply|newsletter|digest|marketing|notifications?@/i;
+    const selfAlertRe = /(New AI\/ML Opportunities|AI\/ML Alert|AI\/ML Digest|\[HR\/Resume Alert)/i;
 
     for (const thread of threads) {
       const msg = thread.getMessages().slice(-1)[0];
       const msgId = msg && msg.getId ? msg.getId() : '';
       const subj = thread.getFirstMessageSubject() || '(No subject)';
       const from = msg ? msg.getFrom() : '';
+      if (from.toLowerCase().includes(recipient.toLowerCase()) || selfAlertRe.test(subj)) continue;
       const dateStr = msg ? Utilities.formatDate(msg.getDate(), zone, 'dd MMM HH:mm') : '';
       const snippet = msg && msg.getPlainBody ? msg.getPlainBody().replace(/\s+/g, ' ').trim().slice(0, 140) : '';
       const preview = (subj + ' ' + from + ' ' + snippet).toLowerCase();
@@ -264,8 +263,11 @@ function digest(forceSend) {
     const { appliedTokens, newHrAlerts, newHrIds } = getGmailContext(seenHrIds);
     const { rows, failed } = collectAll(seen, seenUrls, appliedTokens, today);
 
-    if (!forceSend && rows.length === 0 && newHrAlerts.length === 0) {
-      props.setProperties({ lastChecked: nowLabel });
+    if (!forceSend && rows.length === 0) {
+      props.setProperties({
+        lastChecked: nowLabel,
+        seenHrIds: JSON.stringify(packHashes(seenHrIds, newHrIds, 250))
+      });
       return;
     }
 

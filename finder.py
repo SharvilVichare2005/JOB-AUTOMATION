@@ -26,16 +26,12 @@ OFFICIAL_PAGES = [
 
 boards = (
     "enterpret stripe rubrik groww databricks cloudflare deliveroo zscaler twilio "
-    "canonical fractal phonepe cred razorpay meesho coinbase coursera gitlab "
-    "airbnb scaleai togetherai anthropic datadog mongodb elastic newrelic "
-    "hackerrank alphasense cloudsek dunnhumby freshprints instawork truecaller zenoti"
+    "canonical coinbase gitlab airbnb scaleai togetherai anthropic datadog mongodb "
+    "elastic newrelic hackerrank alphasense cloudsek dunnhumby freshprints instawork "
+    "truecaller zenoti"
 ).split()
 
-lever_boards = (
-    "sarvam ai4bharat krutrim wadhwaniai qure.ai parallelldots uniphore yellowai "
-    "haptik observeai browserstack postman meesho cred razorpay groww quizizz "
-    "zerodha paytm upstox sprinto freshworks"
-).split()
+lever_boards = "meesho cred paytm freshworks".split()
 
 ashby_boards = "supabase elevenlabs modal perplexity".split()
 
