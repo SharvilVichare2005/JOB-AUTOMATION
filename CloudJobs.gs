@@ -42,6 +42,30 @@ function normUrl(u) {
   return (u || '').split('?')[0].replace(/\/+$/, '').toLowerCase();
 }
 
+function hashStr(s) {
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(36) + '_' + h2.toString(36);
+}
+
+function hasToken(list, val) {
+  if (!val) return false;
+  return list.includes(val) || list.includes(hashStr(val));
+}
+
+function packHashes(existing, added, limit) {
+  const out = existing.map(x => (x.length > 18 || x.includes('/') || x.includes(':')) ? hashStr(x) : x);
+  for (const v of added) {
+    const h = hashStr(v);
+    if (!out.includes(h)) out.push(h);
+  }
+  return out.slice(-limit);
+}
+
 function isTargetLocation(l) {
   if (!l) return false;
   if (/\b(pune|mumbai|navi mumbai|thane|worldwide|anywhere|work from home|wfh)\b/i.test(l)) return true;
@@ -102,7 +126,7 @@ function getGmailContext(seenHrIds) {
       const isHr = highPriorityRe.test(subj + ' ' + snippet) && !bulkRe.test(from);
       if (isHr) {
         const key = msgId || (subj + '|' + from);
-        if (!seenHrIds.includes(key) && newHrAlerts.length < 10) {
+        if (!hasToken(seenHrIds, key) && newHrAlerts.length < 10) {
           newHrAlerts.push(line);
           newHrIds.push(key);
         }
@@ -130,7 +154,7 @@ function rank(company, j, appliedTokens) {
   const junior = /\b(graduate|new grad|junior|entry.level|fresher|trainee|associate|i|1)\b/i.test(t);
   if (!intern && !junior && !/engineer|scientist|developer/i.test(t)) return;
   if (!intern && /\b([2-9]|\d{2})\+?\s*years?\b.{0,30}\bexperience\b/i.test(desc)) return;
-  if (/\b(phd required|must hold a phd|doctorate required|must have graduated)\b/i.test(desc)) return;
+  if (/\b(phd required|must hold a phd|doctorate required|must have graduated|training fee|registration fee|security deposit|pay to intern|unpaid internship)\b/i.test(desc)) return;
   const hits = [
     'Python', 'PyTorch', 'TensorFlow', 'OpenCV', 'Keras', 'YOLO', 'SAM 2.1', 'RT-DETR', 'ONNX',
     'RAG', 'LangGraph', 'FastAPI', 'LLM', 'Generative AI', 'computer vision', 'machine learning',
@@ -138,6 +162,7 @@ function rank(company, j, appliedTokens) {
   ].filter(s => new RegExp('(?<!\\w)' + s.replace('.', '\\.') + 's?(?!\\w)', 'i').test(t + ' ' + desc));
   if (hits.length < 2) return;
   const clues = [];
+  if (/\biso[\s-]?(?:9001|27001|certified)\b/i.test(desc)) clues.push('ISO Certified');
   if (/\b(assessment|assignment|take[- ]home|coding test|online test|hackerrank|codility|work sample)\b/i.test(desc)) clues.push('Assessment/Task');
   if (/\b(cv shortlist|resume shortlist|shortlist\w* (?:from|via|based on|for)? (?:your )?(?:cv|resume)|(?:send|share|email|drop) (?:your )?(?:cv|resume)|(?:cv|resume) (?:for|to) shortlist\w*)\b/i.test(desc)) clues.push('CV Shortlist');
   if (/\b(telephonic|phone call|phone screen|hr call|direct hr|no interview)\b/i.test(desc)) clues.push('HR/Phone');
@@ -147,10 +172,11 @@ function rank(company, j, appliedTokens) {
   const recencyBonus = days <= 3 ? 10 : days <= 7 ? 6 : days <= 21 ? 3 : 0;
   const puneOnsiteBonus = /\bpune\b/i.test(l) && !/\bremote\b/i.test(l) ? 4 : 0;
   const hrBonus = hrEmails.length ? 3 : 0;
+  const isoBonus = clues.includes('ISO Certified') ? 4 : 0;
   return {
     key: company + ':' + j.id,
     urlKey: normUrl(rawUrl),
-    score: hits.length + (intern ? 10 : junior ? 7 : 0) + recencyBonus + (clues.length ? 3 : 0) + puneOnsiteBonus + hrBonus,
+    score: hits.length + (intern ? 10 : junior ? 7 : 0) + recencyBonus + (clues.length ? 3 : 0) + puneOnsiteBonus + hrBonus + isoBonus,
     text: [
       company + ' | ' + t,
       l + (updated ? ' | Updated ' + updated : '') + (clues.length ? ' | ' + clues.join(', ') : ''),
@@ -165,7 +191,7 @@ function collectAll(seen, seenUrls, appliedTokens, today) {
   const rows = [], failed = [];
   const accept = r => {
     if (!r) return;
-    if (seen.includes(r.key) || seenUrls.includes(r.urlKey)) return;
+    if (hasToken(seen, r.key) || hasToken(seenUrls, r.urlKey)) return;
     if (rows.some(x => x.urlKey === r.urlKey || x.key === r.key)) return;
     rows.push(r);
   };
@@ -257,9 +283,9 @@ function digest(forceSend) {
     props.setProperties({
       lastChecked: nowLabel,
       sent: today,
-      seen: JSON.stringify(seen.concat(rows.map(r => r.key)).slice(-500)),
-      seenUrls: JSON.stringify(seenUrls.concat(rows.map(r => r.urlKey)).slice(-500)),
-      seenHrIds: JSON.stringify(seenHrIds.concat(newHrIds).slice(-300))
+      seen: JSON.stringify(packHashes(seen, rows.map(r => r.key), 400)),
+      seenUrls: JSON.stringify(packHashes(seenUrls, rows.map(r => r.urlKey), 400)),
+      seenHrIds: JSON.stringify(packHashes(seenHrIds, newHrIds, 250))
     });
   } finally {
     lock.releaseLock();
@@ -280,9 +306,9 @@ function syncBaseline() {
     const { rows } = collectAll(seen, seenUrls, appliedTokens, today);
     props.setProperties({
       lastChecked: nowLabel,
-      seen: JSON.stringify(seen.concat(rows.map(r => r.key)).slice(-500)),
-      seenUrls: JSON.stringify(seenUrls.concat(rows.map(r => r.urlKey)).slice(-500)),
-      seenHrIds: JSON.stringify(seenHrIds.concat(newHrIds).slice(-300))
+      seen: JSON.stringify(packHashes(seen, rows.map(r => r.key), 400)),
+      seenUrls: JSON.stringify(packHashes(seenUrls, rows.map(r => r.urlKey), 400)),
+      seenHrIds: JSON.stringify(packHashes(seenHrIds, newHrIds, 250))
     });
   } finally {
     lock.releaseLock();

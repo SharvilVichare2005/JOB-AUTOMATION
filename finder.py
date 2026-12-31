@@ -62,6 +62,7 @@ FOREIGN_REMOTE_RE = re.compile(
     re.I,
 )
 PROCESS_PATTERNS = {
+    "ISO Certified": r"iso[\s-]?(?:9001|27001|certified)",
     "Assessment / Task": r"assessment|assignment|take[- ]home|coding test|online test|hackerrank|codility|testgorilla|work sample",
     "CV Shortlist": r"cv shortlist|resume shortlist|shortlist(?:ed|ing)?\s+(?:from|via|based on|for)?\s*(?:your\s+)?(?:cv|resume)|(?:send|share|email|drop)\s+(?:your\s+)?(?:cv|resume)|(?:cv|resume)\s+(?:for|to)\s+shortlist\w*",
     "Direct HR / Phone": r"telephonic|phone call|phone screen|hr call|direct hr|no interview",
@@ -140,7 +141,7 @@ def match(job, profile, all_india=False):
     junior = contains("junior|graduate|new grad|fresher|trainee|associate|i|1|entry.level|early career", title)
     if not intern and contains(r"(?:[2-9]|\d{2})\+?\s*years?\b.{0,30}\bexperience", desc):
         return
-    if contains(r"phd required|must hold a phd|doctorate required|must have graduated", desc):
+    if contains(r"phd required|must hold a phd|doctorate required|must have graduated|training fee|registration fee|security deposit|pay to intern|unpaid internship", desc):
         return
     found = extract(title + " " + desc)
     shared = sorted(found & profile)
