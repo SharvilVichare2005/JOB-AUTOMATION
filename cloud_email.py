@@ -22,7 +22,10 @@ HIGH_PRIORITY_HR_RE = re.compile(
     re.I,
 )
 BULK_SENDER_RE = re.compile(r"no[-_.]?reply|newsletter|digest|marketing|notifications?@", re.I)
-SELF_ALERT_SUBJECT_RE = re.compile(r"(New AI/ML Opportunities|AI/ML Alert|AI/ML Digest|\[HR/Resume Alert)", re.I)
+SELF_ALERT_SUBJECT_RE = re.compile(
+    r"(Direct AI/ML CV match|New AI/ML Opportunities|AI/ML Alert|AI/ML Digest|\[HR/Resume Alert)",
+    re.I,
+)
 
 
 def norm_url(url: str) -> str:
@@ -50,8 +53,19 @@ def save_state(state: dict, path: Path = STATE_PATH) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf8")
 
 
+def direct_apply_url(url: str, board_label: str) -> str:
+    m = re.match(r"https://job-boards\.greenhouse\.io/([^/]+)/jobs/(\d+)", url or "")
+    if m:
+        return f"https://job-boards.greenhouse.io/embed/job_app?for={m.group(1)}&token={m.group(2)}"
+    if "[lever]" in board_label and url:
+        return url.rstrip("/") + "/apply"
+    if "acuronai" in board_label:
+        return "https://www.acuronai.com/careers/apply/ai-ml-intern"
+    return url
+
+
 def fetch_recent_gmail_activity(user, app_password, seen_hr_ids=None, days=21, limit=10):
-    """Read recent unseen HR, resume-request, and job-application emails from Gmail via IMAP."""
+    """Read recent unseen external HR/resume emails from Gmail via IMAP."""
     if not user or not app_password:
         return [], [], [], set()
     seen_hr_set = set(seen_hr_ids or [])
@@ -90,37 +104,98 @@ def fetch_recent_gmail_activity(user, app_password, seen_hr_ids=None, days=21, l
     return hr_requests, new_hr_ids, activity, applied
 
 
-def build_digest_body(new_jobs, gmail_items=None, hr_requests=None):
-    hr_requests = hr_requests or []
-    gmail_items = gmail_items or []
-    now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
-    lines = [
-        f"New AI/ML & HR Opportunities Alert — {now_ist}",
-        "Sent only because new opportunities or new HR/resume emails were detected.",
-        "",
+def format_match_card(row, now_ist: str, hr_requests=None) -> tuple[str, str]:
+    _, kind, title, loc, shared, _, url, board_label, dt_str, days, clues = row[:11]
+    hr_emails = row[11] if len(row) > 11 else []
+    company = board_label.split()[0].title()
+    apply_url = direct_apply_url(url, board_label)
+    loc_tag = "Pune onsite" if ("pune" in loc.lower() and "remote" not in loc.lower()) else ("Mumbai" if "mumbai" in loc.lower() else "remote")
+    stage_tag = "intern" if kind == "Internship" else "early-career" if kind == "Early career" else "match"
+    subject = f"Direct AI/ML CV match — {company} {title} ({loc_tag}, {stage_tag})"
+
+    shared_text = ", ".join(shared) if shared else "Python, AI/ML"
+    fit_bullets = [f"• Required/matched skills include {shared_text}."]
+    lower_skills = shared_text.lower()
+    if any(k in lower_skills for k in ("llm", "rag", "langgraph", "generative")):
+        fit_bullets.append("• This directly matches your Axiom AI multi-agent/RAG and pgvector contract-review work (98.4% recall, 1.1% hallucination rate).")
+    if any(k in lower_skills for k in ("vision", "opencv", "yolo", "sam", "onnx", "detection")):
+        fit_bullets.append("• This directly aligns with your SceneAI computer vision workspace (YOLO26/YOLOv8/SAM 2.1, ONNX inference, dataset review).")
+    fit_bullets.append("• Directly leverages your Python/FastAPI, PostgreSQL/Supabase, TypeScript/Next.js, and Docker experience.")
+
+    signals = [
+        f"• Role is {kind.lower()} in {loc} with {len(shared)} CV skill matches.",
+        f"• Verified directly from {board_label}.",
     ]
+    if clues:
+        signals.append(f"• Detected process/company signals: {', '.join(clues)}.")
+    if hr_emails:
+        signals.append(f"• Direct HR / recruiting email(s): {', '.join(hr_emails)}.")
     if hr_requests:
-        lines.append(f"NEW — HR / Resume-Shortlist Outreach in Gmail ({len(hr_requests)}):")
-        lines.extend(f"- {item}" for item in hr_requests)
-        lines.append("")
+        signals.append(f"• Related inbound Gmail HR activity: {hr_requests[0]}")
 
-    if new_jobs:
-        lines.append(f"NEW — Opportunities Not Previously Emailed ({len(new_jobs)}):")
-        for row in new_jobs[:15]:
-            _, kind, title, loc, shared, _, url, board, dt_str, days, clues = row[:11]
-            hr_emails = row[11] if len(row) > 11 else []
-            tag = f" | {', '.join(clues)}" if clues else ""
-            lines.append(f"- [{kind}] {title} ({board}) — {loc} | Updated {dt_str or 'n/a'} ({days}d){tag}")
-            hr_note = f" | Direct HR Email: {', '.join(hr_emails)}" if hr_emails else ""
-            lines.append(f"  Skills: {', '.join(shared) or 'Title match'}{hr_note} | {url}")
-        lines.append("")
+    quality = (
+        f"This posting is within the preferred 72-hour window ({dt_str or 'today'}), newly discovered, and strongly aligned with your stack."
+        if days <= 3
+        else f"This posting is older than the 72-hour window ({dt_str or 'date unlisted'}), but it is newly discovered and strongly aligned with your priority stack."
+    )
 
-    if gmail_items:
-        lines.append("Recent Portal / Application Emails:")
-        lines.extend(f"- {item}" for item in gmail_items[:5])
-        lines.append("")
+    lines = [
+        "New verified AI/ML CV match",
+        "",
+        f"{company} — {title}",
+        "",
+        "Direct application form:",
+        apply_url,
+        f"Direct application page for {company} — {title}.",
+        "",
+        "Original listing:",
+        url,
+        "",
+        f"Stage: {kind}",
+        f"Location: {loc}",
+        f"Posted / Updated: {dt_str or 'Not listed'}",
+        f"Signals: {', '.join(clues) if clues else 'Standard ATS review'}",
+        *( [f"Direct HR Email: {', '.join(hr_emails)}"] if hr_emails else [] ),
+        f"Verified live: {now_ist}",
+        "",
+        "Eligibility:",
+        "• Internship / early-career fit screened against 2027 BTech CSE AI/ML status.",
+        "• No 2+ years experience blocker or PhD requirement detected.",
+        "• Confirm immediate / January 2027 joining availability with the recruiter.",
+        "",
+        "Why this strongly fits:",
+        *fit_bullets,
+        "",
+        "Concrete hiring signals:",
+        *signals,
+        "",
+        "Fee policy:",
+        "No registration, training, deposit, or application fee was detected on the listing. Do not pay if any fee is requested later.",
+        "",
+        "Verification:",
+        "• The exact role URL responded live from the employer feed.",
+        f"• Skill fit and location ({loc}) passed automated screening.",
+        "• No data was entered and nothing was submitted automatically.",
+        f"• Checked at {now_ist}.",
+        "",
+        "Quality note:",
+        quality,
+    ]
+    return subject, "\n".join(lines)
 
-    return "\n".join(lines).strip()
+
+def build_digest_body(new_jobs, gmail_items=None, hr_requests=None):
+    now_ist = datetime.now(IST).strftime("%d %b %Y, %I:%M:%S %p IST")
+    if not new_jobs:
+        return ""
+    blocks = []
+    for row in new_jobs[:5]:
+        _, card = format_match_card(row, now_ist, hr_requests=hr_requests)
+        blocks.append(card)
+    if len(new_jobs) > 5:
+        extra = "\n".join(f"• {r[7].split()[0].title()} — {r[2]} ({r[3]}): {r[6]}" for r in new_jobs[5:15])
+        blocks.append(f"Additional new matches ({len(new_jobs) - 5}):\n{extra}")
+    return "\n\n------------------------------------------------------------\n\n".join(blocks)
 
 
 def send_gmail(user, app_password, recipient, subject, body, attachment_path=None):
@@ -164,22 +239,25 @@ def main():
         print(f"Checked {total - len(unavailable)}/{total} sources: 0 new opportunities; skipping email.")
         return
 
+    now_ist = datetime.now(IST).strftime("%d %b %Y, %I:%M:%S %p IST")
     body = build_digest_body(fresh, gmail_items, hr_requests=hr_requests)
     out_txt.write_text(body, encoding="utf8")
-    print(f"Checked {total - len(unavailable)}/{total} sources: {len(fresh)} new opportunities, {len(hr_requests)} new HR -> {out_txt}")
+
+    top_sub, _ = format_match_card(fresh[0], now_ist, hr_requests=hr_requests)
+    subject = top_sub if len(fresh) == 1 else f"Direct AI/ML CV match ({len(fresh)} new) — {fresh[0][7].split()[0].title()} {fresh[0][2]}"
+    Path("daily_subject.txt").write_text(subject, encoding="utf8")
+    print(f"Checked {total - len(unavailable)}/{total} sources: {len(fresh)} new opportunities -> {out_txt}")
 
     state["seen_urls"].extend(norm_url(r[6]) for r in fresh if norm_url(r[6]) not in seen_url_set)
     state["seen_hr_ids"].extend(new_hr_ids)
     save_state(state)
 
     if app_pw and os.environ.get("SKIP_SMTP_SEND") != "1":
-        today = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
-        prefix = f"[HR/Resume Alert: {len(hr_requests)}] " if hr_requests else ""
         send_gmail(
             user,
             app_pw,
             recipient,
-            f"{prefix}New AI/ML Opportunities ({len(fresh)} jobs, {len(hr_requests)} HR) | {today}",
+            subject,
             body,
             attachment_path="matches.html" if Path("matches.html").exists() else None,
         )

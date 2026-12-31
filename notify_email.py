@@ -71,6 +71,7 @@ def send_report(subject: str, body: str) -> bool:
 
 if __name__ == "__main__":
     summary_path = Path(os.environ.get("SUMMARY_PATH", "daily_digest.txt"))
+    subject_path = Path(os.environ.get("SUBJECT_PATH", "daily_subject.txt"))
     only_new = os.environ.get("ONLY_NEW", "1") != "0"
     if only_new and not summary_path.is_file():
         print("No new opportunities or HR alerts; skipping email.")
@@ -86,4 +87,9 @@ if __name__ == "__main__":
     if not body.strip():
         print("Empty alert body; skipping email.")
         sys.exit(0)
-    send_report(os.environ.get("JOB_ALERT_SUBJECT", "New AI/ML job matches"), body)
+    subject = (
+        subject_path.read_text(encoding="utf-8").strip()
+        if subject_path.is_file()
+        else os.environ.get("JOB_ALERT_SUBJECT", "Direct AI/ML CV match")
+    )
+    send_report(subject, body)

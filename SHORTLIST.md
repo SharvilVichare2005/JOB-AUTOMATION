@@ -1,9 +1,22 @@
-# Unified Job & Internship Shortlist (30 Dec 2026)
+# Unified Job & Internship Shortlist (Updated 31 Dec 2026)
 
 **Candidate:** Sharvil Vichare (B.Tech CSE AI & ML, 2027)  
 **Urgent Deadline Plan:** See [URGENT_15JAN_PLAN.md](URGENT_15JAN_PLAN.md) for the prioritized **before-15-Jan-2027** sprint list.  
 **Filters:** Recent (Dec 2026) | Remote (India / Worldwide), Pune, Mumbai | Assessment-first, challenge-based, CV-shortlist, or fast direct screens  
 **Apply Kit:** See [APPLY_KIT.md](APPLY_KIT.md) for tailored answers & outreach templates.
+
+---
+
+## Brand-New Verified & Actively Hiring Additions (31 Dec 2026)
+
+*(None explicitly listed ISO 9001/27001 on the public posting, but all 4 are paid, immediate-start, `Actively hiring`, and from established registered companies.)*
+
+| Role | Company | Location | Posted / Apply By | Pay | Verification / Track Record | Link |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Trainee Full Stack Developer** *(FastAPI, Python, AI/ML, AI Agents)* | Creasophere Tech Pvt Ltd (**Sigma Value**) | **Pune** (Full-time, In-Office) | Posted today / 29 Jan '27 | ₹14K – ₹15K/mo (6 mo) | `Actively hiring`; hiring since Feb 2025; `2` openings, `177` applicants; active AI real-estate company (`sigmavalue.in`) | [Internshala](https://internshala.com/internship/detail/trainee-full-stack-developer-internship-in-pune-at-creasophere-tech-private-limited-sigma-value1798636208) |
+| **Machine Learning** | Emoolar Technology Pvt Ltd | **Work from home** (Part-time) | Few hours ago / 30 Jan '27 | ₹6K – ₹8K/mo (6 mo) | `Actively hiring`; hiring since Aug 2021 (`509` postings, `16` hired); `4` openings, `136` applicants | [Internshala](https://internshala.com/internship/detail/work-from-home-machine-learning-internship-at-emoolar-technology-private-limited1798701179) |
+| **AI + 3D Printing + Product Innovation** | KIDLOLAND / IDZ Digital | **Thane, Mumbai** (Full-time, In-Office) | Posted just now / 30 Jan '27 | ₹13K – ₹16K/mo (3 mo) | `Actively hiring`; operating since 2004, `5` openings, `Be an early applicant`, hiring since Nov 2016 (`1403` postings) | [Internshala](https://internshala.com/internship/detail/ai-3d-printing-product-innovation-internship-in-multiple-locations-at-kidloland-kids-toddler-games-private-limited1798706428) |
+| **Course Developer (ML With Python)** | SelfCode Academy | **Work from home** (Part-time) | 1 day ago / 29 Jan '27 | ₹10K – ₹20K lump sum (3 mo) | `Actively hiring`; hiring since Feb 2021 (`151` postings, `190` hired); `1` opening, `154` applicants | [Internshala](https://internshala.com/internship/detail/work-from-home-part-time-course-developer-machine-learning-with-python-internship-at-selfcode-academy1798614296) |
 
 ---
 
